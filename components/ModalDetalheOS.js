@@ -3,7 +3,13 @@ import { View, Text, StyleSheet, Modal, ScrollView, TouchableOpacity, Animated, 
 import { COLORS, SIZES } from '../constants/theme';
 import Botao from './Botao';
 
-export default function ModalDetalhesOS({ visivel, ordem, onFechar, onMudarStatus }) {
+export default function ModalDetalhesOS({
+    visivel,
+    ordem,
+    onFechar,
+    onMudarStatus,
+    carregando = false,
+}) {
     // Valores animados para transição suave
     const animacaoY = useRef(new Animated.Value(-600)).current; // Começa escondido no topo
     const opacidadeFundo = useRef(new Animated.Value(0)).current; // Fundo escuro transparente
@@ -99,9 +105,11 @@ export default function ModalDetalhesOS({ visivel, ordem, onFechar, onMudarStatu
                             {ordem?.status === 'aberto' && (
                                 <Botao
                                     texto="🛠️ Pegar esta OS"
-                                    onPress={() => {
-                                        onMudarStatus(ordem.id, 'andamento');
-                                        fecharComAnimacao();
+                                    carregando={carregando}
+                                    onPress={async () => {
+                                        if (await onMudarStatus(ordem.id, 'andamento')) {
+                                            fecharComAnimacao();
+                                        }
                                     }}
                                 />
                             )}
@@ -109,9 +117,11 @@ export default function ModalDetalhesOS({ visivel, ordem, onFechar, onMudarStatu
                             {ordem?.status === 'andamento' && (
                                 <Botao
                                     texto="✅ Concluir Atendimento"
-                                    onPress={() => {
-                                        onMudarStatus(ordem.id, 'encerrado');
-                                        fecharComAnimacao();
+                                    carregando={carregando}
+                                    onPress={async () => {
+                                        if (await onMudarStatus(ordem.id, 'encerrado')) {
+                                            fecharComAnimacao();
+                                        }
                                     }}
                                 />
                             )}
@@ -119,9 +129,11 @@ export default function ModalDetalhesOS({ visivel, ordem, onFechar, onMudarStatu
                             {ordem?.status === 'encerrado' && (
                                 <TouchableOpacity
                                     style={styles.botaoReabrir}
-                                    onPress={() => {
-                                        onMudarStatus(ordem.id, 'andamento');
-                                        fecharComAnimacao();
+                                    disabled={carregando}
+                                    onPress={async () => {
+                                        if (await onMudarStatus(ordem.id, 'andamento')) {
+                                            fecharComAnimacao();
+                                        }
                                     }}
                                 >
                                     <Text style={styles.textoReabrir}>↩️ Desfazer / Reabrir OS</Text>

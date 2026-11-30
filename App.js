@@ -9,6 +9,7 @@ import TelaUsuario from './telas/TelaUsuario';
 import TelaServicos from './telas/TelaServicos';
 import TelaInicio from './telas/TelaInicio';
 import { COLORS } from './constants/theme';
+import { AuthProvider, useAuth } from './context/AuthContext';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -62,22 +63,35 @@ function NavegacaoAbas() {
   );
 }
 
-export default function App() {
+function AppNavegacao() {
+  const { token } = useAuth();
+
   return (
     <NavigationContainer>
       <StatusBar style="auto" />
-      <Stack.Navigator initialRouteName="Login">
-        <Stack.Screen
-          name="Login"
-          component={TelaLogin}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="Principal"
-          component={NavegacaoAbas}
-          options={{ headerShown: false }}
-        />
+      <Stack.Navigator key={token ? 'autenticado' : 'visitante'}>
+        {token ? (
+          <Stack.Screen
+            name="Principal"
+            component={NavegacaoAbas}
+            options={{ headerShown: false }}
+          />
+        ) : (
+          <Stack.Screen
+            name="Login"
+            component={TelaLogin}
+            options={{ headerShown: false }}
+          />
+        )}
       </Stack.Navigator>
     </NavigationContainer>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppNavegacao />
+    </AuthProvider>
   );
 }

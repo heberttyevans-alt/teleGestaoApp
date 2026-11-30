@@ -1,62 +1,89 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Alert, View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { COLORS, SIZES } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../services/api';
 
 export default function TelaInicio({ navigation }) {
-    const metricas = {
-        pendentes: 3,
-        emAndamento: 1,
-        concluidas: 6,
-    };
-    const proximaOS = {
-        numero: '1042',
-        servico: 'Manutenção de Roteador Fibra',
-        cliente: 'Empresa Alpha Tech',
-        endereco: 'Av. Paulista, 1500 - 4º andar',
-        horario: '14:30',
-    };
+    const { token, usuario } = useAuth();
+    const [dashboard, setDashboard] = useState(null);
+    const [carregando, setCarregando] = useState(true);
+
+    const carregarDashboard = useCallback(async () => {
+        setCarregando(true);
+
+        try {
+            const resposta = await apiRequest('/api/dashboard', { token });
+            setDashboard(resposta.dados);
+        } catch (error) {
+            Alert.alert('Erro ao carregar o início', error.message);
+        } finally {
+            setCarregando(false);
+        }
+    }, [token]);
+
+    useFocusEffect(
+        useCallback(() => {
+            carregarDashboard();
+        }, [carregarDashboard]),
+    );
+
+    const metricas = dashboard?.metricas;
+    const proximaOS = dashboard?.proximaOrdem;
+
     return (
         <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
             <View style={styles.header}>
-                <Text style={styles.saudacao}>Olá, Técnico 👋</Text>
+                <Text style={styles.saudacao}>
+                    Olá, {dashboard?.usuario?.nome || usuario?.nome || '👋'} 👋
+                </Text>
                 <Text style={styles.subtitulo}>Confira suas atividades de hoje</Text>
             </View>
 
             <View style={styles.metricasContainer}>
                 <View style={[styles.cardMetrica, { borderLeftColor: '#F59E0B' }]}>
-                    <Text style={styles.numeroMetrica}>{metricas.pendentes}</Text>
+                    <Text style={styles.numeroMetrica}>{metricas?.pendentes ?? '—'}</Text>
                     <Text style={styles.labelMetrica}>Pendentes</Text>
                 </View>
                 <View style={[styles.cardMetrica, { borderLeftColor: COLORS.accent }]}>
-                    <Text style={styles.numeroMetrica}>{metricas.emAndamento}</Text>
+                    <Text style={styles.numeroMetrica}>{metricas?.emAndamento ?? '—'}</Text>
                     <Text style={styles.labelMetrica}>Em Andamento</Text>
                 </View>
                 <View style={[styles.cardMetrica, { borderLeftColor: COLORS.success }]}>
-                    <Text style={styles.numeroMetrica}>{metricas.concluidas}</Text>
+                    <Text style={styles.numeroMetrica}>{metricas?.concluidas ?? '—'}</Text>
                     <Text style={styles.labelMetrica}>Concluídas</Text>
                 </View>
             </View>
 
             <Text style={styles.secaoTitulo}>Próxima Ordem de Serviço</Text>
             <View style={styles.cardOS}>
-                <View style={styles.tagOS}>
-                    <Text style={styles.tagOSTexto}>OS #{proximaOS.numero}</Text>
-                    <Text style={styles.horario}>{proximaOS.horario}</Text>
-                </View>
-                <Text style={styles.tituloOS}>{proximaOS.servico}</Text>
-                <Text style={styles.clienteOS}>👤 {proximaOS.cliente}</Text>
-                <Text style={styles.enderecoOS}>📍 {proximaOS.endereco}</Text>
-                <TouchableOpacity
-                    style={styles.botaoIniciar}
-                    onPress={() => navigation.navigate('Servicos')}
-                >
-                    <Text style={styles.botaoIniciarTexto}>Ver Detalhes do Serviço</Text>
-                </TouchableOpacity>
+                {carregando ? (
+                    <ActivityIndicator color={COLORS.accent} />
+                ) : proximaOS ? (
+                    <>
+                        <View style={styles.tagOS}>
+                            <Text style={styles.tagOSTexto}>OS #{proximaOS.numero}</Text>
+                            <Text style={styles.horario}>{proximaOS.horario || ''}</Text>
+                        </View>
+                        <Text style={styles.tituloOS}>{proximaOS.servico}</Text>
+                        <Text style={styles.clienteOS}>👤 {proximaOS.cliente}</Text>
+                        <Text style={styles.enderecoOS}>📍 {proximaOS.endereco}</Text>
+                        <TouchableOpacity
+                            style={styles.botaoIniciar}
+                            onPress={() => navigation.navigate('Servicos')}
+                        >
+                            <Text style={styles.botaoIniciarTexto}>Ver Detalhes do Serviço</Text>
+                        </TouchableOpacity>
+                    </>
+                ) : (
+                    <Text style={styles.clienteOS}>Nenhuma ordem em aberto no momento.</Text>
+                )}
             </View>
 
             <Text style={styles.secaoTitulo}>Ações Rápidas</Text>
             <View style={styles.acoesContainer}>
-                <TouchableOpacity style={styles.botaoAcao} onPress={() => alert('Sincronizando com a API...')}>
+                <TouchableOpacity style={styles.botaoAcao} onPress={carregarDashboard} disabled={carregando}>
                     <Text style={styles.botaoAcaoTexto}>🔄 Sincronizar API</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.botaoAcao} onPress={() => navigation.navigate('Servicos')}>

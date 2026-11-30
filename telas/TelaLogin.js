@@ -1,22 +1,22 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, Image } from 'react-native';
+import { Alert, View, Text, StyleSheet, TextInput, Image } from 'react-native';
 import Botao from '../components/Botao';
 import { COLORS, SIZES } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
 
-export default function TelaLogin({ navigation }) {
+export default function TelaLogin() {
     const [email, setEmail] = useState('');
     const [senha, setSenha] = useState('');
     const [carregando, setCarregando] = useState(false);
+    const { entrar } = useAuth();
 
     const handleLogin = async () => {
         setCarregando(true);
 
         try {
-            console.log('Login com:', email, senha);
-
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-
-            navigation.navigate('Principal');
+            await entrar(email.trim(), senha);
+        } catch (error) {
+            Alert.alert('Não foi possível entrar', error.message);
         } finally {
             setCarregando(false);
         }

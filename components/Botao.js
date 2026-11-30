@@ -9,7 +9,7 @@ export default function Botao({ onPress, texto, carregando = false }) {
                 pressed && styles.botaoPressionado
             ]}
             onPress={onPress}
-            disabaled={carregando}
+            disabled={carregando}
         >
             {carregando ? (<ActivityIndicator size="small" color="#FFFFFF" />) : (
                 <Text style={styles.texto}>{texto}</Text>

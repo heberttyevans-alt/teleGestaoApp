@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
+    ActivityIndicator,
     View,
     Text,
     StyleSheet,
@@ -7,28 +8,124 @@ import {
     TouchableOpacity,
     Image,
     Switch,
-    Alert
+    Alert,
+    Modal,
+    TextInput,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { useFocusEffect } from '@react-navigation/native';
 import { COLORS, SIZES } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
+import { apiRequest, apiUrl } from '../services/api';
 
-export default function TelaUsuario({ navigation }) {
-    const [foto, setFoto] = useState(null);
-    const [status, setStatus] = useState('Disponível');
-    const [notificacoes, setNotificacoes] = useState(true);
+const DISPONIBILIDADES = [
+    { valor: 'DISPONIVEL', rotulo: '🟢 Disponível', estilo: 'statusAtivoVerde' },
+    { valor: 'EM_ATENDIMENTO', rotulo: '🟡 Em Atendimento', estilo: 'statusAtivoAmarelo' },
+    { valor: 'PAUSA', rotulo: '⚪ Pausa', estilo: 'statusAtivoCinza' },
+];
 
-    const dadosUsuario = {
-        nome: 'Hebertty Luiz',
-        cargo: 'Técnico de informática Operacional',
-        matricula: 'TG-4092',
-        email: 'hebertty@telegestao.com.br',
-        telefone: '(00) 98765-4321',
-        polo: 'Polo Lavras-MG',
-        veiculo: 'Fiorino (ABC-1D23)',
-        estatisticas: {
-            concluidas: 48,
-            avaliacao: '4.9',
-            tempoMedio: '42 min'
+export default function TelaUsuario() {
+    const { token, sair } = useAuth();
+    const [dadosUsuario, setDadosUsuario] = useState(null);
+    const [dashboard, setDashboard] = useState(null);
+    const [carregando, setCarregando] = useState(true);
+    const [salvando, setSalvando] = useState(false);
+    const [modalSenhaVisivel, setModalSenhaVisivel] = useState(false);
+    const [senhaAtual, setSenhaAtual] = useState('');
+    const [novaSenha, setNovaSenha] = useState('');
+
+    const carregarDados = useCallback(async (mostrarErro = true) => {
+        setCarregando(true);
+        setDadosUsuario(null);
+        setDashboard(null);
+
+        try {
+            const [perfil, respostaDashboard] = await Promise.all([
+                apiRequest('/api/auth/me', { token }),
+                apiRequest('/api/dashboard', { token }),
+            ]);
+            setDadosUsuario(perfil);
+            setDashboard(respostaDashboard.dados);
+        } catch (error) {
+            if (mostrarErro) {
+                Alert.alert('Erro ao carregar o perfil', error.message);
+            }
+        } finally {
+            setCarregando(false);
+        }
+    }, [token]);
+
+    useFocusEffect(
+        useCallback(() => {
+            carregarDados();
+        }, [carregarDados]),
+    );
+
+    const atualizarPreferencias = async (preferencias) => {
+        setSalvando(true);
+
+        try {
+            const resposta = await apiRequest('/api/auth/me', {
+                token,
+                method: 'PATCH',
+                body: preferencias,
+            });
+            setDadosUsuario(resposta.dados);
+        } catch (error) {
+            Alert.alert('Erro ao salvar preferência', error.message);
+        } finally {
+            setSalvando(false);
+        }
+    };
+
+    const alterarSenha = async () => {
+        setSalvando(true);
+
+        try {
+            await apiRequest('/api/auth/alterar-senha', {
+                token,
+                method: 'PATCH',
+                body: { senhaAtual, novaSenha },
+            });
+            setSenhaAtual('');
+            setNovaSenha('');
+            setModalSenhaVisivel(false);
+            Alert.alert('Senha alterada', 'Sua senha foi atualizada com sucesso.');
+        } catch (error) {
+            Alert.alert('Não foi possível alterar a senha', error.message);
+        } finally {
+            setSalvando(false);
+        }
+    };
+
+    const enviarFoto = async (resultado) => {
+        if (resultado.canceled) {
+            return;
+        }
+
+        const foto = resultado.assets?.[0];
+
+        if (!foto?.base64 || !foto.mimeType) {
+            Alert.alert('Foto inválida', 'Não foi possível ler os dados da imagem.');
+            return;
+        }
+
+        setSalvando(true);
+
+        try {
+            const resposta = await apiRequest('/api/auth/me/foto', {
+                token,
+                method: 'PUT',
+                body: {
+                    fotoBase64: foto.base64,
+                    mimeType: foto.mimeType,
+                },
+            });
+            setDadosUsuario(resposta.dados);
+        } catch (error) {
+            Alert.alert('Erro ao salvar foto', error.message);
+        } finally {
+            setSalvando(false);
         }
     };
 
@@ -45,11 +142,10 @@ export default function TelaUsuario({ navigation }) {
             allowsEditing: true,
             aspect: [1, 1],
             quality: 0.8,
+            base64: true,
         });
 
-        if (!resultado.canceled) {
-            setFoto(resultado.assets[0].uri);
-        }
+        await enviarFoto(resultado);
     };
 
     const tirarFoto = async () => {
@@ -64,11 +160,10 @@ export default function TelaUsuario({ navigation }) {
             allowsEditing: true,
             aspect: [1, 1],
             quality: 0.8,
+            base64: true,
         });
 
-        if (!resultado.canceled) {
-            setFoto(resultado.assets[0].uri);
-        }
+        await enviarFoto(resultado);
     };
 
     const abrirOpcoesFoto = () => {
@@ -92,11 +187,19 @@ export default function TelaUsuario({ navigation }) {
                 {
                     text: 'Sair',
                     style: 'destructive',
-                    onPress: () => navigation.navigate('Login')
+                    onPress: sair,
                 }
             ]
         );
     };
+
+    const iniciais = dadosUsuario?.nome
+        ?.split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((parte) => parte[0])
+        .join('')
+        .toUpperCase() || '—';
 
     return (
         <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
@@ -104,66 +207,87 @@ export default function TelaUsuario({ navigation }) {
             <View style={styles.headerCard}>
                 <View style={styles.avatarContainer}>
                     <View style={styles.avatar}>
-                        {foto ? (
-                            <Image source={{ uri: foto }} style={styles.avatarImagem} />
+                        {dadosUsuario?.fotoPerfilUrl ? (
+                            <Image
+                                source={{
+                                    uri: apiUrl(dadosUsuario.fotoPerfilUrl),
+                                    headers: { Authorization: `Bearer ${token}` },
+                                }}
+                                style={styles.avatarImagem}
+                            />
+                        ) : carregando ? (
+                            <ActivityIndicator color="#FFFFFF" />
                         ) : (
-                            <Text style={styles.avatarTexto}>HL</Text>
+                            <Text style={styles.avatarTexto}>{iniciais}</Text>
                         )}
                     </View>
                     <TouchableOpacity
                         style={styles.botaoEditarFoto}
                         onPress={abrirOpcoesFoto}
+                        disabled={salvando}
                     >
                         <Text style={styles.iconeCamera}>📷</Text>
                     </TouchableOpacity>
                 </View>
 
-                <Text style={styles.nome}>{dadosUsuario.nome}</Text>
-                <Text style={styles.cargo}>{dadosUsuario.cargo}</Text>
-                <Text style={styles.matricula}>Matrícula: {dadosUsuario.matricula}</Text>
+                <Text style={styles.nome}>{dadosUsuario?.nome || '—'}</Text>
+                <Text style={styles.cargo}>{dadosUsuario?.perfil || '—'}</Text>
+                <Text style={styles.matricula}>
+                    Matrícula: {dadosUsuario?.matricula || 'Não informada'}
+                </Text>
 
                 <View style={styles.statusContainer}>
-                    <TouchableOpacity
-                        style={[styles.statusBotao, status === 'Disponível' && styles.statusAtivoVerde]}
-                        onPress={() => setStatus('Disponível')}
-                    >
-                        <Text style={[styles.statusTexto, status === 'Disponível' && styles.statusTextoAtivo]}>
-                            🟢 Disponível
-                        </Text>
-                    </TouchableOpacity>
+                    {DISPONIBILIDADES.map((item) => {
+                        const ativo = dadosUsuario?.disponibilidade === item.valor;
 
-                    <TouchableOpacity
-                        style={[styles.statusBotao, status === 'Em Atendimento' && styles.statusAtivoAmarelo]}
-                        onPress={() => setStatus('Em Atendimento')}
-                    >
-                        <Text style={[styles.statusTexto, status === 'Em Atendimento' && styles.statusTextoAtivo]}>
-                            🟡 Em Atendimento
-                        </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={[styles.statusBotao, status === 'Pausa' && styles.statusAtivoCinza]}
-                        onPress={() => setStatus('Pausa')}
-                    >
-                        <Text style={[styles.statusTexto, status === 'Pausa' && styles.statusTextoAtivo]}>
-                            ⚪ Pausa
-                        </Text>
-                    </TouchableOpacity>
+                        return (
+                            <TouchableOpacity
+                                key={item.valor}
+                                style={[
+                                    styles.statusBotao,
+                                    ativo && styles[item.estilo],
+                                ]}
+                                onPress={() =>
+                                    atualizarPreferencias({
+                                        disponibilidade: item.valor,
+                                    })
+                                }
+                                disabled={salvando || !dadosUsuario}
+                            >
+                                <Text
+                                    style={[
+                                        styles.statusTexto,
+                                        ativo && styles.statusTextoAtivo,
+                                    ]}
+                                >
+                                    {item.rotulo}
+                                </Text>
+                            </TouchableOpacity>
+                        );
+                    })}
                 </View>
             </View>
 
             <Text style={styles.secaoTitulo}>Desempenho no Mês</Text>
             <View style={styles.estatisticasContainer}>
                 <View style={styles.cardEstatistica}>
-                    <Text style={styles.numeroEstatistica}>{dadosUsuario.estatisticas.concluidas}</Text>
+                    <Text style={styles.numeroEstatistica}>
+                        {carregando ? '—' : dashboard?.metricas?.concluidas ?? 0}
+                    </Text>
                     <Text style={styles.labelEstatistica}>OS Concluídas</Text>
                 </View>
                 <View style={styles.cardEstatistica}>
-                    <Text style={[styles.numeroEstatistica, { color: '#F59E0B' }]}>⭐ {dadosUsuario.estatisticas.avaliacao}</Text>
+                    <Text style={[styles.numeroEstatistica, { color: '#F59E0B' }]}>
+                        ⭐ {dashboard?.metricas?.avaliacao ?? '—'}
+                    </Text>
                     <Text style={styles.labelEstatistica}>Avaliação</Text>
                 </View>
                 <View style={styles.cardEstatistica}>
-                    <Text style={[styles.numeroEstatistica, { color: COLORS.accent }]}>{dadosUsuario.estatisticas.tempoMedio}</Text>
+                    <Text style={[styles.numeroEstatistica, { color: COLORS.accent }]}>
+                        {dashboard?.metricas?.tempoMedioMinutos == null
+                            ? '—'
+                            : `${dashboard.metricas.tempoMedioMinutos} min`}
+                    </Text>
                     <Text style={styles.labelEstatistica}>Tempo Médio</Text>
                 </View>
             </View>
@@ -172,22 +296,22 @@ export default function TelaUsuario({ navigation }) {
             <View style={styles.cardDados}>
                 <View style={styles.itemDado}>
                     <Text style={styles.labelDado}>📧 E-mail</Text>
-                    <Text style={styles.valorDado}>{dadosUsuario.email}</Text>
+                    <Text style={styles.valorDado}>{dadosUsuario?.email || '—'}</Text>
                 </View>
                 <View style={styles.divisor} />
                 <View style={styles.itemDado}>
                     <Text style={styles.labelDado}>📱 Celular</Text>
-                    <Text style={styles.valorDado}>{dadosUsuario.telefone}</Text>
+                    <Text style={styles.valorDado}>{dadosUsuario?.telefone || 'Não informado'}</Text>
                 </View>
                 <View style={styles.divisor} />
                 <View style={styles.itemDado}>
                     <Text style={styles.labelDado}>🏢 Polo de Atuação</Text>
-                    <Text style={styles.valorDado}>{dadosUsuario.polo}</Text>
+                    <Text style={styles.valorDado}>{dadosUsuario?.polo || 'Não informado'}</Text>
                 </View>
                 <View style={styles.divisor} />
                 <View style={styles.itemDado}>
                     <Text style={styles.labelDado}>🚗 Veículo Vinculado</Text>
-                    <Text style={styles.valorDado}>{dadosUsuario.veiculo}</Text>
+                    <Text style={styles.valorDado}>{dadosUsuario?.veiculo || 'Não informado'}</Text>
                 </View>
             </View>
 
@@ -196,8 +320,11 @@ export default function TelaUsuario({ navigation }) {
                 <View style={styles.itemDadoLinha}>
                     <Text style={styles.labelDado}>🔔 Notificações de Novas OS</Text>
                     <Switch
-                        value={notificacoes}
-                        onValueChange={setNotificacoes}
+                        value={Boolean(dadosUsuario?.notificacoes)}
+                        onValueChange={(notificacoes) =>
+                            atualizarPreferencias({ notificacoes })
+                        }
+                        disabled={salvando || !dadosUsuario}
                         trackColor={{ false: '#CBD5E1', true: COLORS.accent }}
                         thumbColor="#FFFFFF"
                     />
@@ -205,7 +332,8 @@ export default function TelaUsuario({ navigation }) {
                 <View style={styles.divisor} />
                 <TouchableOpacity
                     style={styles.itemDadoLinha}
-                    onPress={() => Alert.alert('API', 'Sincronizando dados com o servidor...')}
+                    onPress={() => carregarDados()}
+                    disabled={carregando}
                 >
                     <Text style={styles.labelDado}>🔄 Sincronizar com o Servidor</Text>
                     <Text style={styles.seta}>›</Text>
@@ -213,7 +341,7 @@ export default function TelaUsuario({ navigation }) {
                 <View style={styles.divisor} />
                 <TouchableOpacity
                     style={styles.itemDadoLinha}
-                    onPress={() => Alert.alert('Segurança', 'Abrir tela de alteração de senha')}
+                    onPress={() => setModalSenhaVisivel(true)}
                 >
                     <Text style={styles.labelDado}>🔒 Alterar Senha</Text>
                     <Text style={styles.seta}>›</Text>
@@ -225,6 +353,51 @@ export default function TelaUsuario({ navigation }) {
             </TouchableOpacity>
 
             <Text style={styles.versaoApp}>Tele Gestão Mobile • Versão 1.0.0</Text>
+
+            <Modal
+                visible={modalSenhaVisivel}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setModalSenhaVisivel(false)}
+            >
+                <View style={styles.fundoModalSenha}>
+                    <View style={styles.modalSenha}>
+                        <Text style={styles.secaoTitulo}>Alterar senha</Text>
+                        <TextInput
+                            style={styles.campoSenha}
+                            placeholder="Senha atual"
+                            secureTextEntry
+                            value={senhaAtual}
+                            onChangeText={setSenhaAtual}
+                            editable={!salvando}
+                        />
+                        <TextInput
+                            style={styles.campoSenha}
+                            placeholder="Nova senha"
+                            secureTextEntry
+                            value={novaSenha}
+                            onChangeText={setNovaSenha}
+                            editable={!salvando}
+                        />
+                        <View style={styles.acoesSenha}>
+                            <TouchableOpacity
+                                onPress={() => setModalSenhaVisivel(false)}
+                                disabled={salvando}
+                            >
+                                <Text style={styles.cancelarSenha}>Cancelar</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={alterarSenha}
+                                disabled={salvando || !senhaAtual || !novaSenha}
+                            >
+                                <Text style={styles.confirmarSenha}>
+                                    {salvando ? 'Salvando...' : 'Salvar'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
         </ScrollView>
     );
 }
@@ -431,5 +604,39 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: COLORS.textSecondary,
         marginBottom: 30,
+    },
+    fundoModalSenha: {
+        flex: 1,
+        justifyContent: 'center',
+        padding: 24,
+        backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    },
+    modalSenha: {
+        backgroundColor: COLORS.surface,
+        borderRadius: SIZES.radius,
+        padding: 20,
+    },
+    campoSenha: {
+        height: 48,
+        borderWidth: 1,
+        borderColor: COLORS.border,
+        borderRadius: SIZES.radius,
+        paddingHorizontal: 14,
+        marginBottom: 12,
+        color: COLORS.textPrimary,
+    },
+    acoesSenha: {
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        gap: 20,
+        marginTop: 8,
+    },
+    cancelarSenha: {
+        color: COLORS.textSecondary,
+        fontWeight: '600',
+    },
+    confirmarSenha: {
+        color: COLORS.accent,
+        fontWeight: '700',
     },
 });

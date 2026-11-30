@@ -1,78 +1,50 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
+    ActivityIndicator,
+    Alert,
     View,
     Text,
     StyleSheet,
     ScrollView,
     TouchableOpacity
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import Lista from '../components/Lista';
 import ModalDetalheOS from '../components/ModalDetalheOS';
 import { COLORS, SIZES } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../services/api';
 
 export default function TelaServicos() {
-    // 1. Estado da sanfona (inicia com 'aberto' expandido por padrão)
+    const { token } = useAuth();
     const [secaoAberta, setSecaoAberta] = useState('aberto');
-
-    // 2. Estados para controle do Modal
     const [modalVisivel, setModalVisivel] = useState(false);
     const [osSelecionada, setOsSelecionada] = useState(null);
+    const [ordens, setOrdens] = useState([]);
+    const [carregando, setCarregando] = useState(true);
+    const [erro, setErro] = useState(null);
+    const [salvandoStatus, setSalvandoStatus] = useState(false);
 
-    // 3. Base de dados simulada (mock)
-    const [ordens, setOrdens] = useState([
-        {
-            id: '1',
-            numero: '1041',
-            cliente: 'Hospital Central Leste',
-            servico: 'Reparo emergencial de fibra óptica rompida',
-            endereco: 'Rua das Flores, 120 - Bloco B',
-            data: '25/11/2026',
-            horario: '10:00',
-            status: 'aberto',
-        },
-        {
-            id: '2',
-            numero: '1042',
-            cliente: 'Padaria e Confeitaria Pão Dourado',
-            servico: 'Instalação de roteador Wi-Fi empresarial',
-            endereco: 'Av. Paulista, 850',
-            data: '25/11/2026',
-            horario: '14:30',
-            status: 'aberto',
-        },
-        {
-            id: '3',
-            numero: '1039',
-            cliente: 'Alpha Tech Informática',
-            servico: 'Configuração de link dedicado de 500 Mbps',
-            endereco: 'Rua do Comércio, 400 - Sala 302',
-            data: '25/11/2026',
-            horario: '11:15',
-            status: 'andamento',
-        },
-        {
-            id: '4',
-            numero: '1035',
-            cliente: 'Escola Futuro Brilhante',
-            servico: 'Substituição de conectores ópticos e conectorização',
-            endereco: 'Rua dos Estudantes, 45',
-            data: '24/11/2026',
-            horario: '16:00',
-            status: 'encerrado',
-        },
-        {
-            id: '5',
-            numero: '1032',
-            cliente: 'Condomínio Residencial Parque Verde',
-            servico: 'Fusão de fibra no armário de distribuição (DIO)',
-            endereco: 'Av. das Américas, 3000',
-            data: '24/11/2026',
-            horario: '09:00',
-            status: 'encerrado',
-        },
-    ]);
+    const carregarOrdens = useCallback(async () => {
+        setCarregando(true);
+        setErro(null);
 
-    // Filtra as ordens de acordo com o status
+        try {
+            const resposta = await apiRequest('/api/ordens', { token });
+            setOrdens(resposta.dados);
+        } catch (error) {
+            setErro(error.message);
+        } finally {
+            setCarregando(false);
+        }
+    }, [token]);
+
+    useFocusEffect(
+        useCallback(() => {
+            carregarOrdens();
+        }, [carregarOrdens]),
+    );
+
     const ordensAbertas = ordens.filter(o => o.status === 'aberto');
     const ordensAndamento = ordens.filter(o => o.status === 'andamento');
     const ordensEncerradas = ordens.filter(o => o.status === 'encerrado');
@@ -94,13 +66,35 @@ export default function TelaServicos() {
         setOsSelecionada(null);
     };
 
-    // Muda o status da OS em tempo real (faz a ordem pular de sanfona)
-    const mudarStatusOS = (id, novoStatus) => {
-        setOrdens(ordensAnteriores =>
-            ordensAnteriores.map(item =>
-                item.id === id ? { ...item, status: novoStatus } : item
-            )
-        );
+    const mudarStatusOS = async (id, novoStatus) => {
+        setSalvandoStatus(true);
+
+        try {
+            const assumindoOrdem =
+                novoStatus === 'andamento' && osSelecionada?.status === 'aberto';
+            const caminho = assumindoOrdem
+                ? `/api/ordens/${id}/pegar`
+                : `/api/ordens/${id}/status`;
+            const resposta = await apiRequest(caminho, {
+                token,
+                method: 'PATCH',
+                body: assumindoOrdem ? undefined : { status: novoStatus },
+            });
+            const ordemAtualizada = resposta.dados;
+
+            setOrdens((ordensAnteriores) =>
+                ordensAnteriores.map((item) =>
+                    item.id === ordemAtualizada.id ? ordemAtualizada : item,
+                ),
+            );
+            setOsSelecionada(ordemAtualizada);
+            return true;
+        } catch (error) {
+            Alert.alert('Não foi possível atualizar a ordem', error.message);
+            return false;
+        } finally {
+            setSalvandoStatus(false);
+        }
     };
 
     return (
@@ -113,6 +107,19 @@ export default function TelaServicos() {
                     <Text style={styles.subtitulo}>Acompanhe, assuma e encerre seus atendimentos</Text>
                 </View>
 
+                {carregando && (
+                    <ActivityIndicator style={styles.carregando} color={COLORS.accent} />
+                )}
+                {!carregando && erro && (
+                    <View style={styles.erroContainer}>
+                        <Text style={styles.subtitulo}>{erro}</Text>
+                        <TouchableOpacity onPress={carregarOrdens}>
+                            <Text style={styles.titulo}>Tentar novamente</Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
+                {!carregando && !erro && (
+                    <>
                 {/* ========================================== */}
                 {/* 1. SANFONA: EM ABERTO                      */}
                 {/* ========================================== */}
@@ -214,15 +221,16 @@ export default function TelaServicos() {
                         </View>
                     )}
                 </View>
-
+                    </>
+                )}
             </ScrollView>
 
-            {/* Modal Deslizando do Topo */}
             <ModalDetalheOS
                 visivel={modalVisivel}
                 ordem={osSelecionada}
                 onFechar={fecharModalOS}
                 onMudarStatus={mudarStatusOS}
+                carregando={salvandoStatus}
             />
         </View>
     );
@@ -240,6 +248,14 @@ const styles = StyleSheet.create({
     },
     header: {
         marginBottom: 20,
+    },
+    carregando: {
+        marginVertical: 24,
+    },
+    erroContainer: {
+        alignItems: 'center',
+        gap: 12,
+        paddingVertical: 24,
     },
     titulo: {
         fontSize: 24,
