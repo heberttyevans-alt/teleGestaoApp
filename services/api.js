@@ -26,17 +26,18 @@ export const apiRequest = async (
         headers.Authorization = `Bearer ${token}`;
     }
 
+    const url = apiUrl(path);
     let response;
 
     try {
-        response = await fetch(apiUrl(path), {
+        response = await fetch(url, {
             method,
             headers,
             body: body === undefined ? undefined : JSON.stringify(body),
         });
     } catch (error) {
         throw new Error(
-            `Não foi possível conectar à API. Verifique a rede e o endereço configurado. ${error.message}`,
+            `Não foi possível conectar à API em ${url}. Verifique a rede e o endereço configurado. ${error.message}`,
         );
     }
 
